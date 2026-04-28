@@ -1,0 +1,1582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0f1419">
+<title>Market Visits Tracker</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root {
+  --bg-primary: #0f1419;
+  --bg-surface: #1a2332;
+  --bg-card: #1e2a3a;
+  --bg-input: #243447;
+  --accent: #f59e0b;
+  --accent-dim: rgba(245,158,11,0.15);
+  --accent-hover: #fbbf24;
+  --blue: #3b82f6;
+  --blue-dim: rgba(59,130,246,0.15);
+  --green: #10b981;
+  --green-dim: rgba(16,185,129,0.15);
+  --red: #ef4444;
+  --red-dim: rgba(239,68,68,0.15);
+  --purple: #8b5cf6;
+  --purple-dim: rgba(139,92,246,0.15);
+  --text-primary: #e2e8f0;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --border: #2d3f52;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --font: 'DM Sans', sans-serif;
+  --mono: 'JetBrains Mono', monospace;
+  --shadow: 0 4px 24px rgba(0,0,0,0.3);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body {
+  font-family: var(--font);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  height: 100%;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ── LOCK SCREEN ── */
+.lock-screen {
+  position: fixed; inset:0; z-index:1000;
+  background: var(--bg-primary);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 24px;
+  padding: 20px;
+}
+.lock-screen.hidden { display: none; }
+.lock-icon {
+  width: 64px; height: 64px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 28px;
+  animation: lockPulse 2s ease-in-out infinite;
+}
+@keyframes lockPulse {
+  0%,100% { box-shadow: 0 0 0 0 rgba(245,158,11,0.3); }
+  50% { box-shadow: 0 0 0 12px rgba(245,158,11,0); }
+}
+.lock-title { font-size: 22px; font-weight: 700; letter-spacing: -0.5px; }
+.lock-subtitle { color: var(--text-secondary); font-size: 14px; margin-top: -12px; }
+.pin-dots {
+  display: flex; gap: 14px; margin: 8px 0;
+}
+.pin-dot {
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--text-muted);
+  transition: all 0.2s;
+}
+.pin-dot.filled {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: scale(1.15);
+}
+.pin-dot.error {
+  border-color: var(--red);
+  background: var(--red);
+  animation: pinShake 0.4s;
+}
+@keyframes pinShake {
+  0%,100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
+.pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 72px);
+  gap: 12px;
+  margin-top: 8px;
+}
+.pin-btn {
+  width: 72px; height: 72px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--mono);
+  font-size: 24px; font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+  display: flex; align-items: center; justify-content: center;
+}
+.pin-btn:active { background: var(--accent); color: var(--bg-primary); transform: scale(0.92); }
+.pin-btn.action { border: none; background: transparent; font-size: 13px; font-family: var(--font); color: var(--text-secondary); }
+.pin-btn.action:active { color: var(--accent); }
+.lock-setup-msg { color: var(--accent); font-size: 13px; font-weight: 500; }
+
+/* ── MAIN APP LAYOUT ── */
+.app { display: flex; flex-direction: column; height: 100dvh; padding-top: var(--safe-top); }
+.app.hidden { display: none; }
+
+/* Top Bar */
+.top-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 16px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.top-bar h1 {
+  font-size: 17px; font-weight: 700;
+  letter-spacing: -0.3px;
+  display: flex; align-items: center; gap: 8px;
+}
+.top-bar h1 span { color: var(--accent); }
+.top-bar-actions { display: flex; gap: 8px; }
+.icon-btn {
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px;
+  transition: all 0.15s;
+}
+.icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Bottom Nav */
+.bottom-nav {
+  display: flex;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+  padding: 6px 0 calc(6px + var(--safe-bottom));
+  flex-shrink: 0;
+}
+.nav-item {
+  flex: 1;
+  display: flex; flex-direction: column;
+  align-items: center; gap: 3px;
+  padding: 8px 4px;
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 10px; font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  transition: color 0.2s;
+  border: none; background: none;
+  position: relative;
+}
+.nav-item.active { color: var(--accent); }
+.nav-item.active::before {
+  content: '';
+  position: absolute; top: 0; left: 25%; right: 25%;
+  height: 2px; background: var(--accent); border-radius: 2px;
+}
+.nav-item svg { width: 22px; height: 22px; }
+.nav-badge {
+  position: absolute; top: 4px; right: calc(50% - 18px);
+  background: var(--red);
+  color: white;
+  font-size: 9px;
+  min-width: 16px; height: 16px;
+  border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700;
+}
+
+/* Pages */
+.page { flex:1; overflow-y: auto; display: none; padding: 16px; }
+.page.active { display: block; }
+.page::-webkit-scrollbar { width: 0; }
+
+/* ── FORM STYLES ── */
+.form-tabs {
+  display: flex; gap: 4px;
+  background: var(--bg-surface);
+  border-radius: var(--radius);
+  padding: 4px;
+  margin-bottom: 16px;
+}
+.form-tab {
+  flex: 1;
+  padding: 10px 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font);
+  font-size: 13px; font-weight: 600;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.form-tab.active {
+  background: var(--accent);
+  color: var(--bg-primary);
+}
+.form-section { display: none; }
+.form-section.active { display: block; }
+
+.form-group {
+  margin-bottom: 14px;
+}
+.form-label {
+  display: block;
+  font-size: 12px; font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 6px;
+}
+.form-input, .form-textarea, .form-select {
+  width: 100%;
+  padding: 12px 14px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: 15px;
+  transition: border-color 0.2s;
+  outline: none;
+}
+.form-input:focus, .form-textarea:focus, .form-select:focus {
+  border-color: var(--accent);
+}
+.form-textarea {
+  min-height: 90px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.form-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 36px;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.form-actions {
+  display: flex; gap: 10px;
+  margin-top: 20px;
+  padding-bottom: 20px;
+}
+.btn {
+  flex: 1;
+  padding: 14px 20px;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-family: var(--font);
+  font-size: 14px; font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+}
+.btn-primary {
+  background: var(--accent);
+  color: var(--bg-primary);
+}
+.btn-primary:active { background: var(--accent-hover); transform: scale(0.98); }
+.btn-secondary {
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+.btn-secondary:active { border-color: var(--accent); }
+.btn-danger { background: var(--red-dim); color: var(--red); }
+.btn-sm { padding: 8px 14px; font-size: 12px; flex: unset; }
+
+/* Date badge */
+.date-badge {
+  display: inline-flex;
+  align-items: center; gap: 6px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-family: var(--mono);
+  font-size: 12px; font-weight: 500;
+  margin-bottom: 16px;
+}
+
+/* ── ENTRIES LIST ── */
+.entries-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 16px;
+}
+.entries-header h2 { font-size: 18px; font-weight: 700; }
+.entries-count {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  padding: 4px 10px;
+  border-radius: 12px;
+}
+.search-bar {
+  position: relative;
+  margin-bottom: 16px;
+}
+.search-bar input {
+  width: 100%;
+  padding: 10px 14px 10px 38px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: 14px;
+  outline: none;
+}
+.search-bar input:focus { border-color: var(--accent); }
+.search-bar svg {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+  color: var(--text-muted); width: 18px; height: 18px;
+}
+
+.entry-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  margin-bottom: 10px;
+  cursor: pointer;
+  transition: all 0.15s;
+  position: relative;
+}
+.entry-card:active { border-color: var(--accent); }
+.entry-card-header {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  margin-bottom: 8px;
+}
+.entry-card-title {
+  font-size: 15px; font-weight: 600;
+  line-height: 1.3;
+}
+.entry-card-date {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  margin-left: 12px;
+}
+.entry-card-meta {
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+.entry-tag {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-weight: 500;
+}
+.tag-region { background: var(--blue-dim); color: var(--blue); }
+.tag-area { background: var(--purple-dim); color: var(--purple); }
+.tag-draft { background: var(--red-dim); color: var(--red); }
+.tag-complete { background: var(--green-dim); color: var(--green); }
+
+.entry-card-actions {
+  display: flex; gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.entry-action-btn {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font);
+  font-size: 11px; font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.entry-action-btn:hover { border-color: var(--accent); color: var(--accent); }
+.entry-action-btn.delete:hover { border-color: var(--red); color: var(--red); }
+
+.empty-state {
+  text-align: center;
+  padding: 48px 20px;
+  color: var(--text-muted);
+}
+.empty-state svg { width: 48px; height: 48px; margin-bottom: 12px; opacity: 0.4; }
+.empty-state p { font-size: 14px; }
+
+/* ── ANALYTICS ── */
+.stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.stat-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+.stat-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.stat-value {
+  font-family: var(--mono);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.stat-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.chart-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 14px;
+}
+.chart-title {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 14px;
+  color: var(--text-secondary);
+}
+.chart-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.chart-bar-label {
+  width: 90px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.chart-bar-track {
+  flex: 1;
+  height: 24px;
+  background: var(--bg-card);
+  border-radius: 4px;
+  overflow: hidden;
+  position: relative;
+}
+.chart-bar-fill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.6s ease;
+  display: flex; align-items: center;
+  padding-left: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--mono);
+  color: white;
+  min-width: 28px;
+}
+.bar-amber { background: var(--accent); }
+.bar-blue { background: var(--blue); }
+.bar-green { background: var(--green); }
+.bar-purple { background: var(--purple); }
+.bar-red { background: var(--red); }
+
+.timeline-item {
+  display: flex; gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.timeline-item:last-child { border: none; }
+.timeline-dot {
+  width: 10px; height: 10px;
+  background: var(--accent);
+  border-radius: 50%;
+  margin-top: 5px;
+  flex-shrink: 0;
+}
+.timeline-content { flex: 1; }
+.timeline-title { font-size: 13px; font-weight: 600; }
+.timeline-sub { font-size: 11px; color: var(--text-muted); font-family: var(--mono); }
+
+/* ── EXPORT PAGE ── */
+.export-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 10px;
+  display: flex; align-items: center; gap: 14px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.export-card:active { border-color: var(--accent); transform: scale(0.99); }
+.export-icon {
+  width: 44px; height: 44px;
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px; font-weight: 700;
+  flex-shrink: 0;
+}
+.export-icon.excel { background: var(--green-dim); color: var(--green); }
+.export-icon.csv { background: var(--blue-dim); color: var(--blue); }
+.export-icon.pdf { background: var(--red-dim); color: var(--red); }
+.export-icon.word { background: var(--blue-dim); color: var(--blue); }
+.export-icon.ppt { background: var(--accent-dim); color: var(--accent); }
+.export-info h3 { font-size: 14px; font-weight: 600; }
+.export-info p { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+/* ── VIEW MODAL ── */
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 500;
+  background: rgba(0,0,0,0.7);
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+}
+.modal-overlay.visible { display: flex; }
+.modal-sheet {
+  background: var(--bg-primary);
+  border-radius: 20px 20px 0 0;
+  width: 100%;
+  max-width: 600px;
+  max-height: 85dvh;
+  overflow-y: auto;
+  padding: 20px 16px calc(20px + var(--safe-bottom));
+  animation: slideUp 0.3s ease;
+}
+@keyframes slideUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+.modal-handle {
+  width: 40px; height: 4px;
+  background: var(--text-muted);
+  border-radius: 2px;
+  margin: 0 auto 16px;
+}
+.modal-title {
+  font-size: 18px; font-weight: 700;
+  margin-bottom: 16px;
+}
+.detail-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.detail-row:last-child { border: none; }
+.detail-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.detail-value {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+}
+.detail-value.empty { color: var(--text-muted); font-style: italic; }
+
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: calc(80px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%) translateY(20px);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  padding: 12px 20px;
+  border-radius: var(--radius);
+  border: 1px solid var(--accent);
+  font-size: 13px; font-weight: 500;
+  z-index: 999;
+  opacity: 0;
+  transition: all 0.3s;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Confirm dialog */
+.confirm-overlay {
+  position: fixed; inset: 0; z-index: 600;
+  background: rgba(0,0,0,0.7);
+  display: none; align-items: center; justify-content: center;
+  padding: 20px;
+}
+.confirm-overlay.visible { display: flex; }
+.confirm-box {
+  background: var(--bg-surface);
+  border-radius: var(--radius);
+  padding: 24px;
+  max-width: 320px; width: 100%;
+  text-align: center;
+}
+.confirm-box h3 { margin-bottom: 8px; font-size: 16px; }
+.confirm-box p { font-size: 13px; color: var(--text-secondary); margin-bottom: 18px; }
+.confirm-actions { display: flex; gap: 10px; }
+
+@media (min-width: 700px) {
+  .page { padding: 24px 32px; max-width: 800px; margin: 0 auto; }
+  .form-row { grid-template-columns: 1fr 1fr 1fr; }
+  .stat-grid { grid-template-columns: repeat(4, 1fr); }
+}
+</style>
+</head>
+<body>
+
+<!-- LOCK SCREEN -->
+<div class="lock-screen" id="lockScreen">
+  <div class="lock-icon">🔒</div>
+  <div class="lock-title">Market Visits</div>
+  <div class="lock-subtitle" id="lockSubtitle">Enter your PIN</div>
+  <div class="lock-setup-msg hidden" id="lockSetupMsg">Set a 4-digit PIN</div>
+  <div class="pin-dots" id="pinDots">
+    <div class="pin-dot"></div><div class="pin-dot"></div>
+    <div class="pin-dot"></div><div class="pin-dot"></div>
+  </div>
+  <div class="pin-pad">
+    <button class="pin-btn" onclick="pinInput(1)">1</button>
+    <button class="pin-btn" onclick="pinInput(2)">2</button>
+    <button class="pin-btn" onclick="pinInput(3)">3</button>
+    <button class="pin-btn" onclick="pinInput(4)">4</button>
+    <button class="pin-btn" onclick="pinInput(5)">5</button>
+    <button class="pin-btn" onclick="pinInput(6)">6</button>
+    <button class="pin-btn" onclick="pinInput(7)">7</button>
+    <button class="pin-btn" onclick="pinInput(8)">8</button>
+    <button class="pin-btn" onclick="pinInput(9)">9</button>
+    <button class="pin-btn action" onclick="pinClear()">Clear</button>
+    <button class="pin-btn" onclick="pinInput(0)">0</button>
+    <button class="pin-btn action" onclick="pinBackspace()">⌫</button>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div class="app hidden" id="app">
+  <!-- Top Bar -->
+  <div class="top-bar">
+    <h1>📍 <span>Market</span> Visits</h1>
+    <div class="top-bar-actions">
+      <button class="icon-btn" onclick="lockApp()" title="Lock">🔒</button>
+    </div>
+  </div>
+
+  <!-- Pages -->
+  <div class="page active" id="pageNew">
+    <div class="date-badge" id="formDate">📅 Loading...</div>
+
+    <div class="form-tabs">
+      <button class="form-tab active" onclick="switchFormTab(0)">📋 Market Details</button>
+      <button class="form-tab" onclick="switchFormTab(1)">🔍 Market Insights</button>
+    </div>
+
+    <!-- Tab 0: Market Details -->
+    <div class="form-section active" id="formTab0">
+      <div class="form-group">
+        <label class="form-label">Region</label>
+        <select class="form-select" id="fRegion">
+          <option value="">Select region...</option>
+          <option>North</option><option>South</option>
+          <option>East</option><option>West</option>
+          <option>Central</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Trade Area</label>
+          <input class="form-input" id="fTradeArea" placeholder="e.g. Delhi NCR">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Territory</label>
+          <input class="form-input" id="fTerritory" placeholder="e.g. Gurgaon">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">XSE Name</label>
+          <input class="form-input" id="fXSE" placeholder="XSE name">
+        </div>
+        <div class="form-group">
+          <label class="form-label">XSR Name</label>
+          <input class="form-input" id="fXSR" placeholder="XSR name">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Market</label>
+        <input class="form-input" id="fMarket" placeholder="Market name">
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-secondary" onclick="saveProgress()">💾 Save Progress</button>
+        <button class="btn btn-primary" onclick="switchFormTab(1)">Next →</button>
+      </div>
+    </div>
+
+    <!-- Tab 1: Market Insights -->
+    <div class="form-section" id="formTab1">
+      <div class="form-group">
+        <label class="form-label">Objective of Visit</label>
+        <textarea class="form-textarea" id="fObjective" placeholder="Why are you visiting this market?"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Market Overview</label>
+        <textarea class="form-textarea" id="fOverview" placeholder="General market overview and observations..."></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Channel Insights</label>
+        <textarea class="form-textarea" id="fChannel" placeholder="Insights from different channels..."></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Key Challenges</label>
+        <textarea class="form-textarea" id="fChallenges" placeholder="Challenges observed in the market..."></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Distributor Feedback</label>
+        <textarea class="form-textarea" id="fDistributor" placeholder="Feedback from distributors..."></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Initiative Feedback</label>
+        <textarea class="form-textarea" id="fInitiative" placeholder="Feedback on current initiatives..."></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Key Takeaways</label>
+        <textarea class="form-textarea" id="fTakeaways" placeholder="Key takeaways from the visit..."></textarea>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-secondary" onclick="switchFormTab(0)">← Back</button>
+        <button class="btn btn-secondary" onclick="saveProgress()">💾 Save Draft</button>
+        <button class="btn btn-primary" onclick="submitEntry()">✓ Submit</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Entries Page -->
+  <div class="page" id="pageEntries">
+    <div class="entries-header">
+      <h2>All Visits</h2>
+      <span class="entries-count" id="entriesCount">0 visits</span>
+    </div>
+    <div class="search-bar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+      <input type="text" placeholder="Search by market, region, territory..." id="searchInput" oninput="renderEntries()">
+    </div>
+    <div id="entriesList"></div>
+  </div>
+
+  <!-- Analytics Page -->
+  <div class="page" id="pageAnalytics">
+    <div class="entries-header">
+      <h2>Analytics</h2>
+    </div>
+    <div id="analyticsContent"></div>
+  </div>
+
+  <!-- Export Page -->
+  <div class="page" id="pageExport">
+    <div class="entries-header">
+      <h2>Export Data</h2>
+      <span class="entries-count" id="exportCount">0 visits</span>
+    </div>
+    <div class="export-card" onclick="exportExcel()">
+      <div class="export-icon excel">XL</div>
+      <div class="export-info">
+        <h3>Excel Spreadsheet</h3>
+        <p>Full data export with all fields in .xlsx format</p>
+      </div>
+    </div>
+    <div class="export-card" onclick="exportCSV()">
+      <div class="export-icon csv">CS</div>
+      <div class="export-info">
+        <h3>CSV File</h3>
+        <p>Comma-separated values for universal compatibility</p>
+      </div>
+    </div>
+    <div class="export-card" onclick="exportPDF()">
+      <div class="export-icon pdf">PD</div>
+      <div class="export-info">
+        <h3>PDF Report</h3>
+        <p>Formatted report with analytics summary</p>
+      </div>
+    </div>
+    <div class="export-card" onclick="exportWord()">
+      <div class="export-icon word">W</div>
+      <div class="export-info">
+        <h3>Word Document</h3>
+        <p>Detailed visit reports in .doc format</p>
+      </div>
+    </div>
+    <div class="export-card" onclick="exportPPT()">
+      <div class="export-icon ppt">PP</div>
+      <div class="export-info">
+        <h3>PowerPoint Deck</h3>
+        <p>Presentation with analytics and visit summaries</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Nav -->
+  <div class="bottom-nav">
+    <button class="nav-item active" onclick="switchPage('pageNew')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+      New Visit
+    </button>
+    <button class="nav-item" onclick="switchPage('pageEntries')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      Entries
+      <span class="nav-badge hidden" id="draftBadge">0</span>
+    </button>
+    <button class="nav-item" onclick="switchPage('pageAnalytics')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+      Analytics
+    </button>
+    <button class="nav-item" onclick="switchPage('pageExport')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+      Export
+    </button>
+  </div>
+</div>
+
+<!-- View Modal -->
+<div class="modal-overlay" id="viewModal" onclick="if(event.target===this)closeModal()">
+  <div class="modal-sheet">
+    <div class="modal-handle"></div>
+    <div class="modal-title" id="modalTitle">Visit Details</div>
+    <div id="modalContent"></div>
+    <div class="form-actions">
+      <button class="btn btn-secondary" onclick="closeModal()">Close</button>
+      <button class="btn btn-primary" id="modalEditBtn" onclick="editFromModal()">✏️ Edit</button>
+    </div>
+  </div>
+</div>
+
+<!-- Confirm Dialog -->
+<div class="confirm-overlay" id="confirmDialog">
+  <div class="confirm-box">
+    <h3 id="confirmTitle">Delete Visit?</h3>
+    <p id="confirmMsg">This action cannot be undone.</p>
+    <div class="confirm-actions">
+      <button class="btn btn-secondary" onclick="closeConfirm()">Cancel</button>
+      <button class="btn btn-danger" id="confirmBtn" onclick="confirmAction()">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ── STATE ──
+const STORAGE_KEY = 'market_visits_data';
+const PIN_KEY = 'market_visits_pin';
+let entries = [];
+let editingId = null;
+let currentModalId = null;
+let pendingConfirmAction = null;
+let pinBuffer = '';
+let pinMode = 'check'; // 'setup', 'confirm', 'check'
+let setupPin = '';
+
+// ── INIT ──
+function init() {
+  loadData();
+  updateFormDate();
+  checkPin();
+}
+
+function loadData() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    entries = raw ? JSON.parse(raw) : [];
+  } catch(e) { entries = []; }
+}
+function saveData() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+}
+
+// ── PIN SYSTEM ──
+function checkPin() {
+  const stored = localStorage.getItem(PIN_KEY);
+  if (!stored) {
+    pinMode = 'setup';
+    document.getElementById('lockSubtitle').textContent = 'Create a 4-digit PIN';
+    document.getElementById('lockSetupMsg').classList.remove('hidden');
+  } else {
+    pinMode = 'check';
+    document.getElementById('lockSubtitle').textContent = 'Enter your PIN';
+    document.getElementById('lockSetupMsg').classList.add('hidden');
+  }
+}
+
+function pinInput(n) {
+  if (pinBuffer.length >= 4) return;
+  pinBuffer += n;
+  updatePinDots();
+  if (pinBuffer.length === 4) {
+    setTimeout(() => handlePinComplete(), 200);
+  }
+}
+function pinBackspace() {
+  pinBuffer = pinBuffer.slice(0, -1);
+  updatePinDots();
+}
+function pinClear() {
+  pinBuffer = '';
+  updatePinDots();
+}
+function updatePinDots() {
+  const dots = document.querySelectorAll('.pin-dot');
+  dots.forEach((d, i) => {
+    d.classList.toggle('filled', i < pinBuffer.length);
+    d.classList.remove('error');
+  });
+}
+function handlePinComplete() {
+  if (pinMode === 'setup') {
+    setupPin = pinBuffer;
+    pinMode = 'confirm';
+    pinBuffer = '';
+    updatePinDots();
+    document.getElementById('lockSubtitle').textContent = 'Confirm your PIN';
+    document.getElementById('lockSetupMsg').textContent = 'Enter the same PIN again';
+  } else if (pinMode === 'confirm') {
+    if (pinBuffer === setupPin) {
+      localStorage.setItem(PIN_KEY, btoa(setupPin));
+      unlockApp();
+    } else {
+      pinError();
+      pinMode = 'setup';
+      setupPin = '';
+      document.getElementById('lockSubtitle').textContent = 'Create a 4-digit PIN';
+      document.getElementById('lockSetupMsg').textContent = 'PINs didn\'t match. Try again.';
+    }
+  } else {
+    const stored = atob(localStorage.getItem(PIN_KEY));
+    if (pinBuffer === stored) {
+      unlockApp();
+    } else {
+      pinError();
+    }
+  }
+}
+function pinError() {
+  document.querySelectorAll('.pin-dot').forEach(d => d.classList.add('error'));
+  setTimeout(() => { pinBuffer = ''; updatePinDots(); }, 500);
+}
+function unlockApp() {
+  document.getElementById('lockScreen').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  pinBuffer = '';
+  renderEntries();
+  renderAnalytics();
+  updateExportCount();
+  updateDraftBadge();
+}
+function lockApp() {
+  document.getElementById('lockScreen').classList.remove('hidden');
+  document.getElementById('app').classList.add('hidden');
+  pinBuffer = '';
+  updatePinDots();
+  pinMode = 'check';
+  document.getElementById('lockSubtitle').textContent = 'Enter your PIN';
+  document.getElementById('lockSetupMsg').classList.add('hidden');
+}
+
+// ── DATE ──
+function updateFormDate() {
+  const now = new Date();
+  const opts = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' };
+  document.getElementById('formDate').textContent = '📅 ' + now.toLocaleDateString('en-IN', opts);
+}
+
+// ── FORM TABS ──
+function switchFormTab(idx) {
+  document.querySelectorAll('.form-tab').forEach((t, i) => t.classList.toggle('active', i === idx));
+  document.querySelectorAll('.form-section').forEach((s, i) => s.classList.toggle('active', i === idx));
+}
+
+// ── FORM DATA ──
+function getFormData() {
+  return {
+    region: document.getElementById('fRegion').value,
+    tradeArea: document.getElementById('fTradeArea').value.trim(),
+    territory: document.getElementById('fTerritory').value.trim(),
+    xseName: document.getElementById('fXSE').value.trim(),
+    xsrName: document.getElementById('fXSR').value.trim(),
+    market: document.getElementById('fMarket').value.trim(),
+    objective: document.getElementById('fObjective').value.trim(),
+    overview: document.getElementById('fOverview').value.trim(),
+    channelInsights: document.getElementById('fChannel').value.trim(),
+    challenges: document.getElementById('fChallenges').value.trim(),
+    distributorFeedback: document.getElementById('fDistributor').value.trim(),
+    initiativeFeedback: document.getElementById('fInitiative').value.trim(),
+    takeaways: document.getElementById('fTakeaways').value.trim()
+  };
+}
+function setFormData(d) {
+  document.getElementById('fRegion').value = d.region || '';
+  document.getElementById('fTradeArea').value = d.tradeArea || '';
+  document.getElementById('fTerritory').value = d.territory || '';
+  document.getElementById('fXSE').value = d.xseName || '';
+  document.getElementById('fXSR').value = d.xsrName || '';
+  document.getElementById('fMarket').value = d.market || '';
+  document.getElementById('fObjective').value = d.objective || '';
+  document.getElementById('fOverview').value = d.overview || '';
+  document.getElementById('fChannel').value = d.channelInsights || '';
+  document.getElementById('fChallenges').value = d.challenges || '';
+  document.getElementById('fDistributor').value = d.distributorFeedback || '';
+  document.getElementById('fInitiative').value = d.initiativeFeedback || '';
+  document.getElementById('fTakeaways').value = d.takeaways || '';
+}
+function clearForm() {
+  setFormData({});
+  editingId = null;
+  switchFormTab(0);
+  updateFormDate();
+}
+function isFormEmpty(d) {
+  return !d.region && !d.tradeArea && !d.territory && !d.market && !d.objective;
+}
+function isComplete(d) {
+  return d.region && d.market && d.objective && d.takeaways;
+}
+
+// ── SAVE / SUBMIT ──
+function saveProgress() {
+  const data = getFormData();
+  if (isFormEmpty(data)) { showToast('Fill in at least one field'); return; }
+  const now = new Date().toISOString();
+  if (editingId) {
+    const idx = entries.findIndex(e => e.id === editingId);
+    if (idx > -1) {
+      entries[idx] = { ...entries[idx], ...data, updatedAt: now, status: isComplete(data) ? 'complete' : 'draft' };
+    }
+  } else {
+    entries.unshift({
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      ...data,
+      createdAt: now,
+      updatedAt: now,
+      status: 'draft'
+    });
+    editingId = entries[0].id;
+  }
+  saveData();
+  updateDraftBadge();
+  showToast('Progress saved as draft');
+}
+
+function submitEntry() {
+  const data = getFormData();
+  if (!data.region) { showToast('Please select a Region'); switchFormTab(0); return; }
+  if (!data.market) { showToast('Please enter the Market name'); switchFormTab(0); return; }
+  if (!data.objective) { showToast('Please fill Objective of Visit'); switchFormTab(1); return; }
+  const now = new Date().toISOString();
+  if (editingId) {
+    const idx = entries.findIndex(e => e.id === editingId);
+    if (idx > -1) {
+      entries[idx] = { ...entries[idx], ...data, updatedAt: now, status: 'complete' };
+    }
+  } else {
+    entries.unshift({
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      ...data,
+      createdAt: now,
+      updatedAt: now,
+      status: 'complete'
+    });
+  }
+  saveData();
+  clearForm();
+  updateDraftBadge();
+  renderEntries();
+  renderAnalytics();
+  updateExportCount();
+  showToast('✓ Visit submitted successfully');
+}
+
+// ── PAGES ──
+function switchPage(pageId) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById(pageId).classList.add('active');
+  document.querySelectorAll('.nav-item').forEach((n, i) => {
+    const pages = ['pageNew', 'pageEntries', 'pageAnalytics', 'pageExport'];
+    n.classList.toggle('active', pages[i] === pageId);
+  });
+  if (pageId === 'pageEntries') renderEntries();
+  if (pageId === 'pageAnalytics') renderAnalytics();
+  if (pageId === 'pageExport') updateExportCount();
+}
+
+// ── ENTRIES LIST ──
+function renderEntries() {
+  const q = (document.getElementById('searchInput')?.value || '').toLowerCase();
+  let filtered = entries;
+  if (q) {
+    filtered = entries.filter(e =>
+      (e.market || '').toLowerCase().includes(q) ||
+      (e.region || '').toLowerCase().includes(q) ||
+      (e.territory || '').toLowerCase().includes(q) ||
+      (e.tradeArea || '').toLowerCase().includes(q) ||
+      (e.xseName || '').toLowerCase().includes(q) ||
+      (e.xsrName || '').toLowerCase().includes(q)
+    );
+  }
+  document.getElementById('entriesCount').textContent = filtered.length + ' visit' + (filtered.length !== 1 ? 's' : '');
+  const list = document.getElementById('entriesList');
+  if (!filtered.length) {
+    list.innerHTML = `<div class="empty-state">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+      <p>${q ? 'No matching visits found' : 'No visits recorded yet'}</p>
+    </div>`;
+    return;
+  }
+  list.innerHTML = filtered.map(e => {
+    const d = new Date(e.createdAt);
+    const dateStr = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' });
+    return `<div class="entry-card" onclick="viewEntry('${e.id}')">
+      <div class="entry-card-header">
+        <div class="entry-card-title">${esc(e.market || 'Unnamed Market')}</div>
+        <div class="entry-card-date">${dateStr}</div>
+      </div>
+      <div class="entry-card-meta">
+        ${e.region ? `<span class="entry-tag tag-region">${esc(e.region)}</span>` : ''}
+        ${e.tradeArea ? `<span class="entry-tag tag-area">${esc(e.tradeArea)}</span>` : ''}
+        <span class="entry-tag ${e.status === 'draft' ? 'tag-draft' : 'tag-complete'}">${e.status === 'draft' ? '● Draft' : '✓ Complete'}</span>
+      </div>
+      <div class="entry-card-actions">
+        <button class="entry-action-btn" onclick="event.stopPropagation();editEntry('${e.id}')">✏️ Edit</button>
+        <button class="entry-action-btn delete" onclick="event.stopPropagation();confirmDelete('${e.id}')">🗑️ Delete</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function viewEntry(id) {
+  const e = entries.find(x => x.id === id);
+  if (!e) return;
+  currentModalId = id;
+  document.getElementById('modalTitle').textContent = e.market || 'Unnamed Market';
+  const fields = [
+    ['Date', new Date(e.createdAt).toLocaleDateString('en-IN', { weekday:'short', day:'numeric', month:'short', year:'numeric' })],
+    ['Status', e.status === 'draft' ? '● Draft' : '✓ Complete'],
+    ['Region', e.region], ['Trade Area', e.tradeArea], ['Territory', e.territory],
+    ['XSE Name', e.xseName], ['XSR Name', e.xsrName], ['Market', e.market],
+    ['Objective of Visit', e.objective], ['Market Overview', e.overview],
+    ['Channel Insights', e.channelInsights], ['Key Challenges', e.challenges],
+    ['Distributor Feedback', e.distributorFeedback], ['Initiative Feedback', e.initiativeFeedback],
+    ['Key Takeaways', e.takeaways]
+  ];
+  document.getElementById('modalContent').innerHTML = fields.map(([lbl, val]) =>
+    `<div class="detail-row"><div class="detail-label">${lbl}</div><div class="detail-value${val ? '' : ' empty'}">${esc(val || '—')}</div></div>`
+  ).join('');
+  document.getElementById('viewModal').classList.add('visible');
+}
+function closeModal() {
+  document.getElementById('viewModal').classList.remove('visible');
+  currentModalId = null;
+}
+function editFromModal() {
+  if (currentModalId) editEntry(currentModalId);
+  closeModal();
+}
+
+function editEntry(id) {
+  const e = entries.find(x => x.id === id);
+  if (!e) return;
+  editingId = id;
+  setFormData(e);
+  switchPage('pageNew');
+  switchFormTab(0);
+  showToast('Editing: ' + (e.market || 'Draft'));
+}
+
+function confirmDelete(id) {
+  pendingConfirmAction = () => {
+    entries = entries.filter(e => e.id !== id);
+    saveData();
+    renderEntries();
+    renderAnalytics();
+    updateDraftBadge();
+    updateExportCount();
+    showToast('Visit deleted');
+  };
+  document.getElementById('confirmDialog').classList.add('visible');
+}
+function confirmAction() {
+  if (pendingConfirmAction) pendingConfirmAction();
+  closeConfirm();
+}
+function closeConfirm() {
+  document.getElementById('confirmDialog').classList.remove('visible');
+  pendingConfirmAction = null;
+}
+
+function updateDraftBadge() {
+  const drafts = entries.filter(e => e.status === 'draft').length;
+  const badge = document.getElementById('draftBadge');
+  if (drafts > 0) {
+    badge.textContent = drafts;
+    badge.classList.remove('hidden');
+  } else {
+    badge.classList.add('hidden');
+  }
+}
+
+// ── ANALYTICS ──
+function renderAnalytics() {
+  const c = document.getElementById('analyticsContent');
+  if (!entries.length) {
+    c.innerHTML = '<div class="empty-state"><p>Add some visits to see analytics</p></div>';
+    return;
+  }
+  const total = entries.length;
+  const complete = entries.filter(e => e.status === 'complete').length;
+  const drafts = total - complete;
+  const regions = countBy(entries, 'region');
+  const areas = countBy(entries, 'tradeArea');
+  const markets = countBy(entries, 'market');
+  const months = {};
+  entries.forEach(e => {
+    const d = new Date(e.createdAt);
+    const key = d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+    months[key] = (months[key] || 0) + 1;
+  });
+
+  const uniqueMarkets = new Set(entries.map(e => e.market).filter(Boolean)).size;
+  const uniqueRegions = Object.keys(regions).length;
+
+  c.innerHTML = `
+    <div class="stat-grid">
+      <div class="stat-card"><div class="stat-label">Total Visits</div><div class="stat-value">${total}</div></div>
+      <div class="stat-card"><div class="stat-label">Completed</div><div class="stat-value" style="color:var(--green)">${complete}</div></div>
+      <div class="stat-card"><div class="stat-label">Unique Markets</div><div class="stat-value" style="color:var(--blue)">${uniqueMarkets}</div></div>
+      <div class="stat-card"><div class="stat-label">Regions</div><div class="stat-value" style="color:var(--purple)">${uniqueRegions}</div></div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-title">Visits by Region</div>
+      ${barChart(regions, ['bar-amber', 'bar-blue', 'bar-green', 'bar-purple', 'bar-red'])}
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-title">Top Trade Areas</div>
+      ${barChart(topN(areas, 6), ['bar-blue', 'bar-purple', 'bar-green', 'bar-amber', 'bar-red'])}
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-title">Visits by Month</div>
+      ${barChart(months, ['bar-green', 'bar-blue', 'bar-amber', 'bar-purple'])}
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-title">Recent Activity</div>
+      ${entries.slice(0, 8).map(e => `
+        <div class="timeline-item">
+          <div class="timeline-dot" style="background:${e.status==='draft'?'var(--red)':'var(--accent)'}"></div>
+          <div class="timeline-content">
+            <div class="timeline-title">${esc(e.market || 'Unnamed')} — ${esc(e.region || '')}</div>
+            <div class="timeline-sub">${new Date(e.createdAt).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' })}</div>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function countBy(arr, key) {
+  const m = {};
+  arr.forEach(e => { const v = e[key]; if (v) m[v] = (m[v]||0) + 1; });
+  return m;
+}
+function topN(obj, n) {
+  return Object.fromEntries(Object.entries(obj).sort((a,b) => b[1]-a[1]).slice(0, n));
+}
+function barChart(data, colors) {
+  const max = Math.max(...Object.values(data), 1);
+  return Object.entries(data).map(([label, val], i) => {
+    const pct = Math.round((val / max) * 100);
+    const cls = colors[i % colors.length];
+    return `<div class="chart-bar-row">
+      <div class="chart-bar-label" title="${esc(label)}">${esc(label)}</div>
+      <div class="chart-bar-track"><div class="chart-bar-fill ${cls}" style="width:${pct}%">${val}</div></div>
+    </div>`;
+  }).join('');
+}
+
+function updateExportCount() {
+  document.getElementById('exportCount').textContent = entries.length + ' visit' + (entries.length !== 1 ? 's' : '');
+}
+
+// ── EXPORTS ──
+function getHeaders() {
+  return ['Date', 'Region', 'Trade Area', 'Territory', 'XSE Name', 'XSR Name', 'Market',
+    'Objective', 'Market Overview', 'Channel Insights', 'Key Challenges',
+    'Distributor Feedback', 'Initiative Feedback', 'Key Takeaways', 'Status'];
+}
+function getRows() {
+  return entries.map(e => [
+    new Date(e.createdAt).toLocaleDateString('en-IN'),
+    e.region, e.tradeArea, e.territory, e.xseName, e.xsrName, e.market,
+    e.objective, e.overview, e.channelInsights, e.challenges,
+    e.distributorFeedback, e.initiativeFeedback, e.takeaways, e.status
+  ]);
+}
+
+function exportExcel() {
+  if (!entries.length) { showToast('No data to export'); return; }
+  try {
+    const wb = XLSX.utils.book_new();
+    const wsData = [getHeaders(), ...getRows()];
+    const ws = XLSX.utils.aoa_to_sheet(wsData);
+    // Column widths
+    ws['!cols'] = getHeaders().map((h, i) => ({ wch: i === 0 ? 12 : i <= 6 ? 16 : 30 }));
+    XLSX.utils.book_append_sheet(wb, ws, 'Market Visits');
+
+    // Analytics sheet
+    const regions = countBy(entries, 'region');
+    const analyticsData = [['Region', 'Visits'], ...Object.entries(regions)];
+    const ws2 = XLSX.utils.aoa_to_sheet(analyticsData);
+    XLSX.utils.book_append_sheet(wb, ws2, 'Analytics');
+
+    XLSX.writeFile(wb, `Market_Visits_${dateStr()}.xlsx`);
+    showToast('Excel exported');
+  } catch(e) { showToast('Export failed: ' + e.message); }
+}
+
+function exportCSV() {
+  if (!entries.length) { showToast('No data to export'); return; }
+  const headers = getHeaders();
+  const rows = getRows();
+  const csv = [headers, ...rows].map(r => r.map(c => `"${(c||'').replace(/"/g,'""')}"`).join(',')).join('\n');
+  download(csv, `Market_Visits_${dateStr()}.csv`, 'text/csv');
+  showToast('CSV exported');
+}
+
+function exportPDF() {
+  if (!entries.length) { showToast('No data to export'); return; }
+  const regions = countBy(entries, 'region');
+  const complete = entries.filter(e => e.status === 'complete').length;
+  let html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
+  <style>
+    body{font-family:Arial,sans-serif;margin:40px;color:#1a1a1a;font-size:12px}
+    h1{font-size:22px;border-bottom:3px solid #f59e0b;padding-bottom:8px;margin-bottom:4px}
+    .sub{color:#666;margin-bottom:24px;font-size:13px}
+    .stats{display:flex;gap:16px;margin-bottom:24px}
+    .stat{background:#f8f9fa;border-radius:8px;padding:12px 18px;text-align:center}
+    .stat b{display:block;font-size:20px;color:#f59e0b}
+    .stat span{font-size:10px;color:#666;text-transform:uppercase}
+    table{width:100%;border-collapse:collapse;margin-top:16px;font-size:11px}
+    th{background:#1a2332;color:white;padding:8px 6px;text-align:left}
+    td{padding:7px 6px;border-bottom:1px solid #e5e7eb;vertical-align:top}
+    tr:nth-child(even){background:#f8f9fa}
+    .visit-detail{page-break-inside:avoid;border:1px solid #e5e7eb;border-radius:8px;padding:16px;margin-bottom:14px}
+    .visit-detail h3{margin:0 0 8px;font-size:14px;color:#1a2332}
+    .field{margin-bottom:6px}.field b{color:#666;font-size:10px;text-transform:uppercase;display:block}
+    .field p{margin:2px 0 0;line-height:1.4}
+    @media print{body{margin:20px}h1{font-size:18px}}
+  </style></head><body>
+  <h1>📍 Market Visits Report</h1>
+  <div class="sub">Generated: ${new Date().toLocaleDateString('en-IN', { day:'numeric', month:'long', year:'numeric' })} | Total: ${entries.length} visits</div>
+  <div class="stats">
+    <div class="stat"><span>Total</span><b>${entries.length}</b></div>
+    <div class="stat"><span>Complete</span><b>${complete}</b></div>
+    <div class="stat"><span>Drafts</span><b>${entries.length - complete}</b></div>
+    <div class="stat"><span>Regions</span><b>${Object.keys(regions).length}</b></div>
+  </div>
+  <h2>Summary Table</h2>
+  <table><tr><th>Date</th><th>Region</th><th>Trade Area</th><th>Market</th><th>XSE</th><th>Status</th></tr>
+  ${entries.map(e => `<tr><td>${new Date(e.createdAt).toLocaleDateString('en-IN')}</td><td>${esc(e.region||'')}</td><td>${esc(e.tradeArea||'')}</td><td>${esc(e.market||'')}</td><td>${esc(e.xseName||'')}</td><td>${e.status}</td></tr>`).join('')}
+  </table>
+  <div style="page-break-before:always"></div>
+  <h2>Detailed Visit Reports</h2>
+  ${entries.map(e => `
+    <div class="visit-detail">
+      <h3>${esc(e.market||'Unnamed')} — ${esc(e.region||'')} | ${new Date(e.createdAt).toLocaleDateString('en-IN')}</h3>
+      ${detailField('Trade Area', e.tradeArea)}${detailField('Territory', e.territory)}
+      ${detailField('XSE', e.xseName)}${detailField('XSR', e.xsrName)}
+      ${detailField('Objective', e.objective)}${detailField('Market Overview', e.overview)}
+      ${detailField('Channel Insights', e.channelInsights)}${detailField('Key Challenges', e.challenges)}
+      ${detailField('Distributor Feedback', e.distributorFeedback)}${detailField('Initiative Feedback', e.initiativeFeedback)}
+      ${detailField('Key Takeaways', e.takeaways)}
+    </div>
+  `).join('')}
+  </body></html>`;
+  const blob = new Blob([html], { type: 'text/html' });
+  const url = URL.createObjectURL(blob);
+  const w = window.open(url, '_blank');
+  if (w) { setTimeout(() => { w.print(); }, 800); }
+  showToast('PDF report opened — use Print to save as PDF');
+}
+
+function exportWord() {
+  if (!entries.length) { showToast('No data to export'); return; }
+  const complete = entries.filter(e => e.status === 'complete').length;
+  let html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+  <head><meta charset="UTF-8"><style>
+    body{font-family:Calibri,sans-serif;margin:40px;color:#1a1a1a;font-size:12pt}
+    h1{font-size:20pt;color:#1a2332;border-bottom:2px solid #f59e0b;padding-bottom:6px}
+    h2{font-size:14pt;color:#1a2332;margin-top:20px}
+    table{width:100%;border-collapse:collapse}
+    th{background:#1a2332;color:white;padding:6px;font-size:10pt}
+    td{padding:5px;border:1px solid #ddd;font-size:10pt;vertical-align:top}
+    .visit{border:1px solid #e0e0e0;border-radius:4px;padding:12px;margin-bottom:12px}
+    .visit h3{margin:0 0 6px;font-size:12pt;color:#1a2332}
+    .fl{margin-bottom:4px}.fl b{color:#666;font-size:9pt;text-transform:uppercase}
+    .fl p{margin:1px 0 0}
+  </style></head><body>
+  <h1>Market Visits Report</h1>
+  <p>Generated: ${new Date().toLocaleDateString('en-IN', {day:'numeric',month:'long',year:'numeric'})} | ${entries.length} visits (${complete} completed)</p>
+  <h2>Visit Summary</h2>
+  <table><tr><th>Date</th><th>Region</th><th>Market</th><th>Territory</th><th>Status</th></tr>
+  ${entries.map(e => `<tr><td>${new Date(e.createdAt).toLocaleDateString('en-IN')}</td><td>${esc(e.region||'')}</td><td>${esc(e.market||'')}</td><td>${esc(e.territory||'')}</td><td>${e.status}</td></tr>`).join('')}
+  </table>
+  <h2>Detailed Reports</h2>
+  ${entries.map(e => `<div class="visit">
+    <h3>${esc(e.market||'Unnamed')} — ${esc(e.region||'')} (${new Date(e.createdAt).toLocaleDateString('en-IN')})</h3>
+    ${wordField('Trade Area',e.tradeArea)}${wordField('Territory',e.territory)}${wordField('XSE',e.xseName)}${wordField('XSR',e.xsrName)}
+    ${wordField('Objective',e.objective)}${wordField('Market Overview',e.overview)}${wordField('Channel Insights',e.channelInsights)}
+    ${wordField('Key Challenges',e.challenges)}${wordField('Distributor Feedback',e.distributorFeedback)}
+    ${wordField('Initiative Feedback',e.initiativeFeedback)}${wordField('Key Takeaways',e.takeaways)}
+  </div>`).join('')}
+  </body></html>`;
+  download(html, `Market_Visits_${dateStr()}.doc`, 'application/msword');
+  showToast('Word doc exported');
+}
+
+function exportPPT() {
+  if (!entries.length) { showToast('No data to export'); return; }
+  const regions = countBy(entries, 'region');
+  const complete = entries.filter(e => e.status === 'complete').length;
+  // Generate HTML-based slide deck that can be opened/printed
+  let html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{font-family:'Segoe UI',Arial,sans-serif;background:#1a2332;color:white}
+    .slide{width:100%;min-height:100vh;padding:60px;display:flex;flex-direction:column;justify-content:center;page-break-after:always;position:relative}
+    .slide::before{content:'';position:absolute;top:0;left:0;right:0;height:4px;background:linear-gradient(90deg,#f59e0b,#3b82f6)}
+    h1{font-size:42px;font-weight:700;margin-bottom:12px}
+    h2{font-size:32px;font-weight:700;margin-bottom:20px}
+    .accent{color:#f59e0b}
+    .sub{color:#94a3b8;font-size:18px;margin-bottom:30px}
+    .stat-row{display:flex;gap:24px;margin:20px 0}
+    .stat-box{background:rgba(255,255,255,0.08);border-radius:12px;padding:24px;flex:1;text-align:center}
+    .stat-box .num{font-size:48px;font-weight:700;color:#f59e0b}
+    .stat-box .lbl{font-size:14px;color:#94a3b8;text-transform:uppercase;margin-top:4px}
+    .visit-slide{background:#0f1419}
+    .visit-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px}
+    .visit-field{background:rgba(255,255,255,0.05);border-radius:8px;padding:14px}
+    .visit-field .fl{font-size:11px;color:#f59e0b;text-transform:uppercase;font-weight:600;margin-bottom:4px}
+    .visit-field p{font-size:14px;line-height:1.5;color:#e2e8f0}
+    .footer{position:absolute;bottom:20px;left:60px;right:60px;display:flex;justify-content:space-between;font-size:12px;color:#64748b}
+    @media print{.slide{height:100vh}}
+  </style></head><body>
+  <div class="slide">
+    <h1>📍 Market Visits <span class="accent">Report</span></h1>
+    <div class="sub">${new Date().toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'})}</div>
+    <div class="stat-row">
+      <div class="stat-box"><div class="num">${entries.length}</div><div class="lbl">Total Visits</div></div>
+      <div class="stat-box"><div class="num">${complete}</div><div class="lbl">Completed</div></div>
+      <div class="stat-box"><div class="num">${Object.keys(regions).length}</div><div class="lbl">Regions</div></div>
+      <div class="stat-box"><div class="num">${new Set(entries.map(e=>e.market).filter(Boolean)).size}</div><div class="lbl">Markets</div></div>
+    </div>
+    <div class="footer"><span>Market Visits Tracker</span><span>Slide 1</span></div>
+  </div>
+  <div class="slide">
+    <h2>Visits by <span class="accent">Region</span></h2>
+    <div class="stat-row" style="flex-wrap:wrap">
+      ${Object.entries(regions).map(([r,c]) => `<div class="stat-box"><div class="num">${c}</div><div class="lbl">${esc(r)}</div></div>`).join('')}
+    </div>
+    <div class="footer"><span>Market Visits Tracker</span><span>Slide 2</span></div>
+  </div>
+  ${entries.slice(0, 20).map((e, i) => `
+    <div class="slide visit-slide">
+      <h2>${esc(e.market||'Unnamed')} <span class="accent">— ${esc(e.region||'')}</span></h2>
+      <div class="sub">${new Date(e.createdAt).toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'})} | ${esc(e.territory||'')} | ${esc(e.tradeArea||'')}</div>
+      <div class="visit-grid">
+        ${pptField('Objective',e.objective)}${pptField('Market Overview',e.overview)}
+        ${pptField('Channel Insights',e.channelInsights)}${pptField('Key Challenges',e.challenges)}
+        ${pptField('Distributor Feedback',e.distributorFeedback)}${pptField('Initiative Feedback',e.initiativeFeedback)}
+      </div>
+      ${e.takeaways ? `<div class="visit-field" style="margin-top:16px;border-left:3px solid #f59e0b"><div class="fl">Key Takeaways</div><p>${esc(e.takeaways)}</p></div>` : ''}
+      <div class="footer"><span>XSE: ${esc(e.xseName||'-')} | XSR: ${esc(e.xsrName||'-')}</span><span>Slide ${i+3}</span></div>
+    </div>
+  `).join('')}
+  </body></html>`;
+  const blob = new Blob([html], { type: 'text/html' });
+  const url = URL.createObjectURL(blob);
+  const w = window.open(url, '_blank');
+  if (w) setTimeout(() => w.print(), 800);
+  showToast('Presentation opened — use Print to save as PDF');
+}
+
+// Helpers for exports
+function detailField(label, val) {
+  return val ? `<div class="field"><b>${label}</b><p>${esc(val)}</p></div>` : '';
+}
+function wordField(label, val) {
+  return val ? `<div class="fl"><b>${label}:</b><p>${esc(val)}</p></div>` : '';
+}
+function pptField(label, val) {
+  return `<div class="visit-field"><div class="fl">${label}</div><p>${esc(val || '—')}</p></div>`;
+}
+function dateStr() {
+  return new Date().toISOString().slice(0, 10);
+}
+function download(content, filename, type) {
+  const blob = new Blob(['\ufeff' + content], { type: type + ';charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+function esc(s) {
+  if (!s) return '';
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── TOAST ──
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ── SERVICE WORKER ──
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+
+// ── INIT ──
+init();
+</script>
+</body>
+</html>
